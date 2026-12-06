@@ -8,7 +8,11 @@ import uvicorn
 import bd.bakery_bd as bd # persiste os dados dos produtos em estoque
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from shared import pedido, estoque, receive_event, publish_event, gerar_chaves
+from shared_schema import Produto, Categoria
 
+import typing
+import strawberry
+from strawberry.asgi import GraphQL
 
 def consume():
     # conectar
@@ -86,33 +90,39 @@ def callback(ch, method, properties, body):
         print(f"Assinatura inválida, evento {evento} descartado!")
 
 
-# expõe um endpoint para o MS principal e promoções consultar produtos disponíveis!
 app = FastAPI(title="Microsserviço de Estoque")
-@app.get("/produtos")
-def consultar_produtos():
+
+def consultar_produtos() -> typing.List[Produto]:
     produtos = bd.get_produtos()
 
     produtos_disponiveis = [
-        {
-            "id_produto": produto[0],
-            "nome": produto[1],
-            "categoria": produto[2],
-            "preco": produto[3],
-            "estoque": produto[4]
-        }
+        Produto(
+            id_produto=produto[0],
+            nome=produto[1],
+            categoria=produto[2],
+            preco=produto[3],
+            estoque=produto[4]
+        )
         for produto in produtos
     ]
 
-    return {
-        "total": len(produtos_disponiveis),
-        "produtos": produtos_disponiveis
-    }
+    return produtos_disponiveis
 
-@app.get("/categorias")
-def consultar_categorias():
+def consultar_categorias() -> typing.List[Categoria]:
     categorias = bd.get_categorias()
-    return categorias
+    return [
+        Categoria(nome=categoria[0])
+        for categoria in categorias
+    ]
 
+@strawberry.type
+class Query:
+    produtos: typing.List[Produto] = strawberry.field(resolver=consultar_produtos)
+    categorias: typing.List[Categoria] = strawberry.field(resolver=consultar_categorias)
+
+schema = strawberry.Schema(query=Query)
+
+app.add_route("/graphql", GraphQL(schema))
 
 if __name__ == "__main__":
     thread_rabbit = threading.Thread(target=consume, daemon=True)

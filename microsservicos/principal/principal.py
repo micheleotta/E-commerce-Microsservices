@@ -7,6 +7,7 @@ import threading
 import requests
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from shared import pagamento, pedido, estoque, interesse, receive_event, publish_event, gerar_chaves
+from shared_schema import Produto, Categoria
 
 import uvicorn
 import asyncio
@@ -14,6 +15,10 @@ import json
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+
+import typing
+import strawberry
+from strawberry.asgi import GraphQL
 
 app = FastAPI(title="API REST Tradicional (Sem HATEOAS)")
 
@@ -71,31 +76,49 @@ def gerenciar_interesse(categoria, email, interessado):
     return {"mensagem": f"Interesse {status} na categoria {categoria}!"}
 
 
-# O API Gateway deve disponibilizar endpoints REST para:
-# listar produtos disponíveis em estoque
-@app.get("/produtos")
-def listar_produtos():
+def listar_produtos(campos: list[str]) -> typing.List[Produto]:
     """
-    Retorna a lista de produtos disponíveis em estoque diretamente do MS Estoque (via REST)
+    Retorna a lista de produtos disponíveis em estoque diretamente do MS Estoque (via GraphQL)
     """
     try:
-        response = requests.get("http://localhost:8001/produtos", timeout=5)
+        print(campos)
+        response = requests.post(
+            "http://localhost:8001/graphql",
+            json={"query": f"""
+                query ListarProdutos {{
+                    produtos {{
+                        {' '.join(campos)}
+                    }}
+                }}
+            """},
+            timeout=5
+        )
         response.raise_for_status()
-        return response.json()
+        print(response.json())
+        return response.json().get("data", {}).get("produtos", [])
     
     except requests.RequestException:
         raise HTTPException(status_code=503, detail="Serviço de estoque indisponível")
 
-# listar todas as categorias
-@app.get("/categorias")
 def listar_categorias():
     """
-    Retorna a lista de categorias diretamente do MS Estoque (via REST)
+    Retorna a lista de categorias diretamente do MS Estoque (via GraphQL)
     """
     try:
-        response = requests.get("http://localhost:8001/categorias", timeout=5)
+        response = requests.post(
+            "http://localhost:8001/graphql",
+            json={"query": """
+                query ListarCategorias {
+                    categorias {
+                        nome
+                    }
+                }
+            """},
+            timeout=5
+        )
         response.raise_for_status()
-        return response.json()
+        print(response.json())
+        return response.json().get("data", {}).get("categorias", [])
     
     except requests.RequestException:
         raise HTTPException(status_code=503, detail="Serviço de estoque indisponível")
@@ -263,6 +286,36 @@ async def startup():
 
     thread_rabbit = threading.Thread(target=consume, daemon=True)
     thread_rabbit.start()
+
+@strawberry.type
+class Query:
+    @strawberry.field
+    async def produtos(self, info: strawberry.Info) -> typing.List[Produto]:
+        print(info.selected_fields[0].selections)
+        produtos = await asyncio.to_thread(listar_produtos, campos=
+            [campo.name for campo in info.selected_fields[0].selections]
+        )
+        return [
+            Produto(
+                id_produto=produto.get("idProduto"),
+                nome=produto.get("nome"),
+                categoria=produto.get("categoria"),
+                preco=produto.get("preco"),
+                estoque=produto.get("estoque")
+            )
+            for produto in produtos
+        ]
+    @strawberry.field
+    async def categorias(self, info: strawberry.Info) -> typing.List[Categoria]:
+        categorias = await asyncio.to_thread(listar_categorias)
+        return [
+            Categoria(nome=categoria.get("nome"))
+            for categoria in categorias
+        ]
+
+schema = strawberry.Schema(query=Query)
+
+app.add_route("/graphql", GraphQL(schema))
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000, timeout_graceful_shutdown=1)
