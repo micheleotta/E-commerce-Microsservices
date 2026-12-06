@@ -197,14 +197,24 @@ function displayProdutos(produtos) {
 }
 
 function getProdutos() {
-    var url = `http://localhost:8000/produtos`;
-    var headers = new Headers();
+    var url = `http://localhost:8000/graphql`;
+    var headers = new Headers({'Content-Type': 'application/json'});
 
-    fetch(url, { method: 'GET', headers: headers })
+    fetch(url, { method: 'POST', headers: headers, body: JSON.stringify({
+        query: `
+            query ListarProdutos {
+                produtos {
+                    idProduto
+                    nome
+                    preco
+                }
+            }
+        `
+    })})
         .then(response => response.json())
-        .then(data => {
-            console.log(data);
-            var list = data?.produtos || [];
+        .then(res => {
+            console.log(res);
+            var list = res?.data?.produtos || [];
             displayProdutos(list);
 
             list.forEach(function(produto) {
