@@ -10,14 +10,22 @@ function setCategorias(categorias) {
 }
 
 function getCategorias() {
-    var url = `http://localhost:8000/categorias`;
-    var headers = new Headers();
+    var url = `http://localhost:8000/graphql`;
+    var headers = new Headers({'Content-Type': 'application/json'});
 
-    fetch(url, { method: 'GET', headers: headers })
+    fetch(url, { method: 'POST', headers: headers, body: JSON.stringify({
+        query: `
+            query ListarCategorias {
+                categorias {
+                    nome
+                }
+            }
+        `
+    })})
         .then(response => response.json())
-        .then(data => {
-            console.log(data);
-            categorias = data || [];
+        .then(res => {
+            console.log(res);
+            categorias = res?.data?.categorias || [];
             setCategorias(categorias);
         })
         .catch(error => {

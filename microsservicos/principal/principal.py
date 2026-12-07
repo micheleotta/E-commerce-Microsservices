@@ -7,6 +7,7 @@ import threading
 import requests
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from shared import pagamento, pedido, estoque, interesse, receive_event, publish_event, gerar_chaves
+from shared_schema import Produto, Categoria
 
 import uvicorn
 import asyncio
@@ -14,6 +15,11 @@ import json
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+
+import typing
+import strawberry
+from strawberry.asgi import GraphQL
+from strawberry.subscriptions import GRAPHQL_SSE_PROTOCOL
 
 app = FastAPI(title="API REST Tradicional (Sem HATEOAS)")
 
@@ -71,31 +77,49 @@ def gerenciar_interesse(categoria, email, interessado):
     return {"mensagem": f"Interesse {status} na categoria {categoria}!"}
 
 
-# O API Gateway deve disponibilizar endpoints REST para:
-# listar produtos disponíveis em estoque
-@app.get("/produtos")
-def listar_produtos():
+def listar_produtos(campos: list[str]) -> typing.List[Produto]:
     """
-    Retorna a lista de produtos disponíveis em estoque diretamente do MS Estoque (via REST)
+    Retorna a lista de produtos disponíveis em estoque diretamente do MS Estoque (via GraphQL)
     """
     try:
-        response = requests.get("http://localhost:8001/produtos", timeout=5)
+        print(campos)
+        response = requests.post(
+            "http://localhost:8001/graphql",
+            json={"query": f"""
+                query ListarProdutos {{
+                    produtos {{
+                        {' '.join(campos)}
+                    }}
+                }}
+            """},
+            timeout=5
+        )
         response.raise_for_status()
-        return response.json()
+        print(response.json())
+        return response.json().get("data", {}).get("produtos", [])
     
     except requests.RequestException:
         raise HTTPException(status_code=503, detail="Serviço de estoque indisponível")
 
-# listar todas as categorias
-@app.get("/categorias")
 def listar_categorias():
     """
-    Retorna a lista de categorias diretamente do MS Estoque (via REST)
+    Retorna a lista de categorias diretamente do MS Estoque (via GraphQL)
     """
     try:
-        response = requests.get("http://localhost:8001/categorias", timeout=5)
+        response = requests.post(
+            "http://localhost:8001/graphql",
+            json={"query": """
+                query ListarCategorias {
+                    categorias {
+                        nome
+                    }
+                }
+            """},
+            timeout=5
+        )
         response.raise_for_status()
-        return response.json()
+        print(response.json())
+        return response.json().get("data", {}).get("categorias", [])
     
     except requests.RequestException:
         raise HTTPException(status_code=503, detail="Serviço de estoque indisponível")
@@ -114,7 +138,7 @@ def criar_pedido(body: dict):
         "pedido_id": pedido_id,
         "produtos": [
             {
-                "id_produto": produto["id_produto"],
+                "id_produto": produto["idProduto"],
                 "nome": produto["nome"],
                 "quantidade": produto["quantidade"],
                 "preco": produto["preco"]
@@ -224,11 +248,11 @@ def callback(ch, method, properties, body):
             
             # notificar o cliente sobre a atualização do status do pedido via SSE
             asyncio.run_coroutine_threadsafe(
-                notificar_cliente(pedido_id, json.dumps({
-                    "status": status,
-                    "message": f"Atualização do pedido {pedido_id}: {status}",
-                    "link": conteudo.get("pagamento_url")
-                })),
+                notificar_cliente(pedido_id, PedidoStatus(
+                    status=status,
+                    message=f"Atualização do pedido {pedido_id}: {status}",
+                    link=conteudo.get("pagamento_url")
+                )),
                 loop
             )
         
@@ -263,6 +287,69 @@ async def startup():
 
     thread_rabbit = threading.Thread(target=consume, daemon=True)
     thread_rabbit.start()
+
+@strawberry.type
+class Query:
+    @strawberry.field
+    async def produtos(self, info: strawberry.Info) -> typing.List[Produto]:
+        print(info.selected_fields[0].selections)
+        # Passa apenas os campos solicitados para otimizar a consulta ao MS Estoque
+        produtos = await asyncio.to_thread(listar_produtos, campos=
+            [campo.name for campo in info.selected_fields[0].selections]
+        )
+        return [
+            Produto(
+                id_produto=produto.get("idProduto"),
+                nome=produto.get("nome"),
+                categoria=produto.get("categoria"),
+                preco=produto.get("preco"),
+                estoque=produto.get("estoque")
+            )
+            for produto in produtos
+        ]
+    @strawberry.field
+    async def categorias(self, info: strawberry.Info) -> typing.List[Categoria]:
+        categorias = await asyncio.to_thread(listar_categorias)
+        return [
+            Categoria(nome=categoria.get("nome"))
+            for categoria in categorias
+        ]
+
+@strawberry.type
+class PedidoStatus:
+    status: str
+    message: str
+    link: str | None
+
+@strawberry.type
+class Subscription:
+    @strawberry.subscription
+    # manter conexões SSE com o frontend para envio de notificações aos clientes sobre o status do(s) seu(s) pedido(s)
+    async def pedido_status(self, pedido_id: int) -> typing.AsyncGenerator[PedidoStatus, None]:
+        """Subscription que mantém a conexão aberta transmitindo eventos do pedido."""
+        fila_atualizacoes = asyncio.Queue()
+        conexoes_sse[str(pedido_id)] = fila_atualizacoes
+
+        try:
+            while True:
+                # Espera por novas atualizações do pedido
+                mensagem = await fila_atualizacoes.get()
+
+                # O formato padrão do SSE exige o prefixo "data: " e terminar com "\n\n"
+                # - O GraphQL Subscription já retorna no formato
+                yield mensagem
+        except asyncio.CancelledError:
+            print(f"\nErro no SSE do pedido {pedido_id}")
+            pass
+        finally:
+            print(f"\nSSE finalizado para o pedido {pedido_id}")
+            conexoes_sse.pop(str(pedido_id))
+
+# Define o schema GraphQL com base na classe Query
+schema = strawberry.Schema(query=Query, subscription=Subscription)
+
+# Adiciona a rota GraphQL (única) ao FastAPI
+app.add_route("/graphql", GraphQL(schema, subscription_protocols=[GRAPHQL_SSE_PROTOCOL]))
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000, timeout_graceful_shutdown=1)
