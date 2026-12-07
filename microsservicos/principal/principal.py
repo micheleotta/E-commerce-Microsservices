@@ -19,6 +19,7 @@ from fastapi.responses import StreamingResponse
 import typing
 import strawberry
 from strawberry.asgi import GraphQL
+from strawberry.subscriptions import GRAPHQL_SSE_PROTOCOL
 
 app = FastAPI(title="API REST Tradicional (Sem HATEOAS)")
 
@@ -137,7 +138,7 @@ def criar_pedido(body: dict):
         "pedido_id": pedido_id,
         "produtos": [
             {
-                "id_produto": produto["id_produto"],
+                "id_produto": produto["idProduto"],
                 "nome": produto["nome"],
                 "quantidade": produto["quantidade"],
                 "preco": produto["preco"]
@@ -247,11 +248,11 @@ def callback(ch, method, properties, body):
             
             # notificar o cliente sobre a atualização do status do pedido via SSE
             asyncio.run_coroutine_threadsafe(
-                notificar_cliente(pedido_id, json.dumps({
-                    "status": status,
-                    "message": f"Atualização do pedido {pedido_id}: {status}",
-                    "link": conteudo.get("pagamento_url")
-                })),
+                notificar_cliente(pedido_id, PedidoStatus(
+                    status=status,
+                    message=f"Atualização do pedido {pedido_id}: {status}",
+                    link=conteudo.get("pagamento_url")
+                )),
                 loop
             )
         
@@ -314,11 +315,41 @@ class Query:
             for categoria in categorias
         ]
 
+@strawberry.type
+class PedidoStatus:
+    status: str
+    message: str
+    link: str | None
+
+@strawberry.type
+class Subscription:
+    @strawberry.subscription
+    # manter conexões SSE com o frontend para envio de notificações aos clientes sobre o status do(s) seu(s) pedido(s)
+    async def pedido_status(self, pedido_id: int) -> typing.AsyncGenerator[PedidoStatus, None]:
+        """Subscription que mantém a conexão aberta transmitindo eventos do pedido."""
+        fila_atualizacoes = asyncio.Queue()
+        conexoes_sse[str(pedido_id)] = fila_atualizacoes
+
+        try:
+            while True:
+                # Espera por novas atualizações do pedido
+                mensagem = await fila_atualizacoes.get()
+
+                # O formato padrão do SSE exige o prefixo "data: " e terminar com "\n\n"
+                # - O GraphQL Subscription já retorna no formato
+                yield mensagem
+        except asyncio.CancelledError:
+            print(f"\nErro no SSE do pedido {pedido_id}")
+            pass
+        finally:
+            print(f"\nSSE finalizado para o pedido {pedido_id}")
+            conexoes_sse.pop(str(pedido_id))
+
 # Define o schema GraphQL com base na classe Query
-schema = strawberry.Schema(query=Query)
+schema = strawberry.Schema(query=Query, subscription=Subscription)
 
 # Adiciona a rota GraphQL (única) ao FastAPI
-app.add_route("/graphql", GraphQL(schema))
+app.add_route("/graphql", GraphQL(schema, subscription_protocols=[GRAPHQL_SSE_PROTOCOL]))
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000, timeout_graceful_shutdown=1)

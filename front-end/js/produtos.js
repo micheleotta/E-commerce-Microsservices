@@ -71,11 +71,11 @@ class Carrinho {
                             <p>R$${produto.preco.toFixed(2)}</p>
                         </div>
                         <div class="produto-footer">
-                            <button onclick="removeProduto(${produto.id_produto})" class="btn-icon btn-remove">
+                            <button onclick="removeProduto(${produto.idProduto})" class="btn-icon btn-remove">
                                 <span class="material-symbols-outlined">remove</span>
                             </button>
                             <span>${quantidade}</span>
-                            <button onclick="addProduto(${produto.id_produto})" class="btn-icon btn-add">
+                            <button onclick="addProduto(${produto.idProduto})" class="btn-icon btn-add">
                                 <span class="material-symbols-outlined">add</span>
                             </button>
                         </div>
@@ -103,38 +103,77 @@ function setupSSE(pedido_id) {
     var btn = document.getElementById("pedido-btn");
     document.getElementById("sem-pedidos").style.display = "none";
 
-    const sseEvent = new EventSource(`http://localhost:8000/sse/pedido/${pedido_id}`);
-    sseEvent.onmessage = function (event) {
-        const data = JSON.parse(event.data);
-        console.log(event);
+    var url = `http://localhost:8000/graphql`;
+    var headers = new Headers({
+        'Content-Type': 'application/json',
+        'Accept': 'text/event-stream'
+    });
 
-        if (!data.status)
-            return;
+    fetch(url, {
+        method: 'POST',
+        headers: headers,
+        body: JSON.stringify({
+            query: `
+                subscription {
+                    pedidoStatus(pedidoId: ${pedido_id}) {
+                        status
+                        message
+                        link
+                    }
+                }
+            `
+        })
+    })
+    .then(async response => {
+        if (!response.ok)
+            throw new Error(`Erro na requisição SSE: ${response.statusText}`);
 
-        var container = document.getElementById("pedido-container");
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder("utf-8");
 
-        if (data.link)
-            container.insertAdjacentHTML('afterbegin', `
-                <a href="${data.link}" target="_blank" class="pedido-content">
-                    <span class="material-symbols-outlined">notification_important</span>
-                    <p>${data.message}</p>
-                </a>
-            `);
-        else
-            container.insertAdjacentHTML('afterbegin', `
-                <div class="pedido-content">
-                    <span class="material-symbols-outlined">notification_important</span>
-                    <p>${data.message}</p>
-                </div>
-            `);
+        while (true) {
+            await reader.read().then(({ done, value }) => {
+                if (done) {
+                    console.log("Conexão SSE encerrada.");
+                    return;
+                }
 
-        var qtd = parseInt(btn.getAttribute("data-count")) || 0;
-        btn.setAttribute("data-count", qtd += 1);
-    };
+                const chunk = decoder.decode(value, { stream: true });
+                const linhas = chunk.split("\n\n");
 
-    sseEvent.onerror = (err) => {
+                linhas.filter(ev => ev.startsWith("event: next\r\ndata: ")).forEach(evento => {
+                    const res = JSON.parse(evento.replace(/^event:\s*next\r?\ndata:\s*/, ""));
+                    const data = res?.data?.pedidoStatus;
+                    console.log(data);
+
+                    if (!data.status)
+                        return;
+
+                    var container = document.getElementById("pedido-container");
+
+                    if (data.link)
+                        container.insertAdjacentHTML('afterbegin', `
+                            <a href="${data.link}" target="_blank" class="pedido-content">
+                                <span class="material-symbols-outlined">notification_important</span>
+                                <p>${data.message}</p>
+                            </a>
+                        `);
+                    else
+                        container.insertAdjacentHTML('afterbegin', `
+                            <div class="pedido-content">
+                                <span class="material-symbols-outlined">notification_important</span>
+                                <p>${data.message}</p>
+                            </div>
+                        `);
+
+                    var qtd = parseInt(btn.getAttribute("data-count")) || 0;
+                    btn.setAttribute("data-count", qtd += 1);
+                });
+            });
+        }
+    }).catch((err) => {
         console.error("Erro no SSE:", err);
-    };
+    });
 }
 
 function fazerPedido() {
@@ -183,10 +222,10 @@ function displayProdutos(produtos) {
                         <p>R$${produto.preco.toFixed(2)}</p>
                     </div>
                     <div class="produto-footer">
-                        <button onclick="removeProduto(${produto.id_produto})" class="btn-icon btn-remove">
+                        <button onclick="removeProduto(${produto.idProduto})" class="btn-icon btn-remove">
                             <span class="material-symbols-outlined">remove</span>
                         </button>
-                        <button onclick="addProduto(${produto.id_produto})" class="btn-icon btn-add">
+                        <button onclick="addProduto(${produto.idProduto})" class="btn-icon btn-add">
                             <span class="material-symbols-outlined">add</span>
                         </button>
                     </div>
@@ -218,7 +257,7 @@ function getProdutos() {
             displayProdutos(list);
 
             list.forEach(function(produto) {
-                produtos[produto.id_produto] = produto;
+                produtos[produto.idProduto] = produto;
             });
         })
         .catch(error => {
