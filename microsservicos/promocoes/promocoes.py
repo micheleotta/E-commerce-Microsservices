@@ -1,56 +1,15 @@
 #!/usr/bin/env python
 import pika
-import time
-import random
 import sys
 import os
+import time
+import random
 import threading
 import requests
-from dotenv import load_dotenv
-import resend
-from resend.exceptions import ResendError
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-from shared import interesse, receive_event, gerar_chaves
+from shared import interesse, promocao, receive_event, gerar_chaves, publish_event
 
 interessados = {}
-
-load_dotenv()
-resend.api_key = os.environ["RESEND_API_KEY"] # obter chave API do arquivo .env
-
-def get_emoji(categoria):
-    if categoria == 'salgado':
-        return '🥠'
-    elif categoria == 'doce':
-        return '🍰'
-    else:
-        return '🥐'
-
-def send_mail(receiver, categoria, produto, desconto):
-    """
-    Enviar email de interesse por integração com API Externa Resend
-    """
-    
-    # email formatado
-    caminho = os.path.join(os.path.dirname(__file__), "email.html")
-    with open(caminho, "r", encoding="utf-8") as f:
-        html = f.read()
-    html = html.replace("{produto}", str(produto))
-    html = html.replace("{desconto}", str(desconto))
-    html = html.replace("{categoria}", str(categoria))
-    html = html.replace("{emoji}", str(get_emoji(categoria)))
-    
-    params: resend.Emails.SendParams = {
-    "from": "Sylvanian Bakery <onboarding@resend.dev>",
-    "to": [receiver],
-    "subject": f"Promoção Especial em {categoria}!",
-    "html": html,
-    }
-
-    try:
-        email = resend.Emails.send(params)
-        print(email)
-    except ResendError as error:
-        print(error)
 
 def get_produtos():
     while True:
@@ -65,6 +24,17 @@ def get_produtos():
             print(f"Não foi possível obter os produtos: {error}")
             time.sleep(30)
 
+def publicar_promocao(conteudo):
+    """
+    Conexão separada para a publicar promoções
+    -> evitar bloqueio de conexão por possível demora nos intervalos de geração
+    """
+    connection = pika.BlockingConnection(pika.ConnectionParameters(host="localhost"))
+    channel = connection.channel()
+    channel.exchange_declare(exchange="direct_logs", exchange_type="direct")
+    publish_event(publisher="promocoes", channel=channel, event=promocao.gerada, conteudo=conteudo)
+    connection.close()
+
 def gerar_promocoes():
     produtos = get_produtos()
     while True:
@@ -74,9 +44,8 @@ def gerar_promocoes():
         categoria = produto["categoria"]
         desconto = random.randint(5, 50)
 
-        # gerar notificações aos clientes interessados
-        for email in interessados.get(categoria, []):
-            send_mail(receiver=email, categoria=categoria, produto=nome, desconto=desconto)
+        # publicar no RabbitMQ os eventos de novas promoções geradas (promocao.gerada)
+        publicar_promocao({"nome": nome, "categoria": categoria, "desconto": desconto})
         
         print(f"[{categoria}] Desconto {desconto}% em {nome}")
         time.sleep(30)

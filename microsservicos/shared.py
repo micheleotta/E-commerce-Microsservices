@@ -13,6 +13,7 @@ pedido = StrEnum('pedido', ['criado', 'enviado', 'estoque_ok', 'excluido'])
 estoque = StrEnum('estoque', ['indisponivel'])
 pagamento = StrEnum('pagamento', ['iniciado', 'aprovado', 'recusado'])
 interesse = StrEnum('interesse', ['promocao'])
+promocao = StrEnum('promocao', ['gerada'])
 
 microsservicos = {"principal", "estoque", "pagamento", "entrega", "promocoes"}
 
