@@ -95,6 +95,7 @@ app = FastAPI(title="Microsserviço de Estoque")
 def consultar_produtos() -> typing.List[Produto]:
     produtos = bd.get_produtos()
 
+    # Utiliza a própria classe definida para o schema GraphQL
     produtos_disponiveis = [
         Produto(
             id_produto=produto[0],
@@ -110,6 +111,7 @@ def consultar_produtos() -> typing.List[Produto]:
 
 def consultar_categorias() -> typing.List[Categoria]:
     categorias = bd.get_categorias()
+    # Utiliza a própria classe definida para o schema GraphQL
     return [
         Categoria(nome=categoria[0])
         for categoria in categorias

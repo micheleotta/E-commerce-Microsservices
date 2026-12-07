@@ -292,6 +292,7 @@ class Query:
     @strawberry.field
     async def produtos(self, info: strawberry.Info) -> typing.List[Produto]:
         print(info.selected_fields[0].selections)
+        # Passa apenas os campos solicitados para otimizar a consulta ao MS Estoque
         produtos = await asyncio.to_thread(listar_produtos, campos=
             [campo.name for campo in info.selected_fields[0].selections]
         )
@@ -313,8 +314,10 @@ class Query:
             for categoria in categorias
         ]
 
+# Define o schema GraphQL com base na classe Query
 schema = strawberry.Schema(query=Query)
 
+# Adiciona a rota GraphQL (única) ao FastAPI
 app.add_route("/graphql", GraphQL(schema))
 
 if __name__ == "__main__":
