@@ -35,7 +35,7 @@ class Carrinho {
         if (produtos[produtoId]) {
             this.produtoQtd[produtoId] = (this.produtoQtd[produtoId] || 0) + 1;
             this.atualizarCarrinho();
-            mostrarFeedbackCarrinho("Produto adicionado ao carrinho!");
+            mostrarToast("Produto adicionado ao carrinho!");
         } else {
             console.error(`Produto com ID ${produtoId} não encontrado.`);
         }
@@ -48,7 +48,7 @@ class Carrinho {
         if (this.produtoQtd[produtoId] <= 0)
             delete this.produtoQtd[produtoId];
         this.atualizarCarrinho();
-        mostrarFeedbackCarrinho("Produto removido do carrinho!");
+        mostrarToast("Produto removido do carrinho!");
         console.log(`Produto com ID ${produtoId} removido do carrinho.`);
     }
 
@@ -295,7 +295,6 @@ function fazerPedido() {
             mutation CriarPedido($produtos: [PedidoInput!]!) {
                 criarPedido(produtos: $produtos) {
                     pedidoId
-                    status
                     message
                 }
             }
@@ -308,6 +307,7 @@ function fazerPedido() {
             const pedido = res?.data?.criarPedido;
             carrinho.limpar();
             setupSSE(pedido.pedidoId);
+            mostrarToast(pedido.message);
         })
         .catch(error => {
             console.error('Erro ao fazer pedido:', error);
@@ -380,20 +380,20 @@ document.addEventListener('DOMContentLoaded', function() {
     getProdutos();
 });
 
-let feedbackTimeout;
+let toastTimeout;
 
-function mostrarFeedbackCarrinho(mensagem) {
-    const feedback = document.getElementById("cart-feedback");
+function mostrarToast(mensagem) {
+    const toast = document.getElementById("toast");
     const botaoCarrinho = document.getElementById("cart-btn");
 
-    if (!feedback || !botaoCarrinho) return;
+    if (!toast || !botaoCarrinho) return;
 
-    feedback.textContent = mensagem;
-    feedback.classList.add("show");
+    toast.textContent = mensagem;
+    toast.classList.add("show");
 
-    clearTimeout(feedbackTimeout);
-    feedbackTimeout = setTimeout(() => {
-        feedback.classList.remove("show");
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => {
+        toast.classList.remove("show");
     }, 2000);
 
     // Reinicia a animação do carrinho
