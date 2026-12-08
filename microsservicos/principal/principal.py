@@ -307,9 +307,6 @@ class PedidoStatus:
     message: str
     link: str | None
 
-@strawberry.type
-class ResultadoInteresse:
-    mensagem: str
 
 # Mutations para criar pedidos, registrar interesse em promoções por categoria e cancelar interesse em promoções
 @strawberry.type
@@ -331,7 +328,7 @@ class Mutation:
             ]
         }
         novo_pedido = await asyncio.to_thread(criar_pedido, body)
-        # revisar, não sei se precisa vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+
         return PedidoCriado(
             pedido_id=novo_pedido["pedido_id"],
             status=novo_pedido["status"],
@@ -339,18 +336,18 @@ class Mutation:
         )
     
     @strawberry.mutation
-    async def registrar_interesse(self, categoria: str, email: str) -> ResultadoInteresse:
+    async def registrar_interesse(self, categoria: str, email: str) -> str:
         """ Mutation para registrar interesse em promoções por categoria """
         # registrar interesse, informando o e-mail, em receber notificação sobre promoções de categorias
         resultado = await asyncio.to_thread(gerenciar_interesse, categoria, email, True)
-        return ResultadoInteresse(mensagem=resultado["mensagem"])
+        return resultado["mensagem"]
     
     @strawberry.mutation
-    async def cancelar_interesse(self, categoria: str, email: str) -> ResultadoInteresse:
+    async def cancelar_interesse(self, categoria: str, email: str) -> str:
         """ Mutation para cancelar interesse em promoções por categoria """
         # cancelar interesse em receber e-mail sobre.
         resultado = await asyncio.to_thread(gerenciar_interesse, categoria, email, False)
-        return ResultadoInteresse(mensagem=resultado["mensagem"])
+        return resultado["mensagem"]
 
 @strawberry.type
 class Promocao:

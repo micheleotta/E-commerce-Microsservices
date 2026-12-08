@@ -44,20 +44,20 @@ function informarInteresse() {
     fetch(url, { method: 'POST', headers: headers, body: JSON.stringify({
         query: `
             mutation RegistrarInteresse($categoria: String!, $email: String!) {
-                registrarInteresse(categoria: $categoria, email: $email) {
-                    mensagem
-                }
+                registrarInteresse(categoria: $categoria, email: $email)
             }
         `,
         variables: { categoria: categoria, email: email }
     })})
         .then(response => response.json())
-        .then(data => {
-            console.log(data);
+        .then(res => {
+            console.log(res);
             if(!subscriptionPromocoesAtiva){
                 setupPromocoesSSE(email);
                 subscriptionPromocoesAtiva = true;
             }
+            
+            mostrarToast(res?.data.registrarInteresse);
         })
         .catch(error => {
             console.error('Erro ao informar interesse:', error);
@@ -74,16 +74,15 @@ function removerInteresse() {
     fetch(url, { method: 'POST', headers: headers, body: JSON.stringify({
         query: `
             mutation CancelarInteresse($categoria: String!, $email: String!) {
-                cancelarInteresse(categoria: $categoria, email: $email) {
-                    mensagem
-                }
+                cancelarInteresse(categoria: $categoria, email: $email)
             }
         `,
         variables: { categoria: categoria, email: email }
     })})
         .then(response => response.json())
-        .then(data => {
-            console.log(data);
+        .then(res => {
+            console.log(res);
+            mostrarToast(res?.data.cancelarInteresse);
         })
         .catch(error => {
             console.error('Erro ao remover interesse:', error);
