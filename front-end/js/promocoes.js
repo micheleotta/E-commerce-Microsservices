@@ -5,7 +5,7 @@ function setCategorias(categorias) {
     container.innerHTML = '';
 
     categorias.forEach(categoria => {
-        container.innerHTML += `<option value="${categoria}">${categoria}</option>`
+        container.innerHTML += `<option value="${categoria.nome}">${categoria.nome}</option>`
     });
 }
 
@@ -37,11 +37,19 @@ function informarInteresse() {
     var categoria = document.getElementById("categoria").value;
     var email = document.getElementById("email").value;
 
-    var url = `http://localhost:8000/interesse`;
-    var headers = new Headers();
-    headers.append('Content-Type', 'application/json');
+    var url = `http://localhost:8000/graphql`;
+    var headers = new Headers({'Content-Type': 'application/json'});
 
-    fetch(url, { method: 'POST', headers: headers, body: JSON.stringify({ categoria, email }) })
+    fetch(url, { method: 'POST', headers: headers, body: JSON.stringify({
+        query: `
+            mutation RegistrarInteresse($categoria: String!, $email: String!) {
+                registrarInteresse(categoria: $categoria, email: $email) {
+                    mensagem
+                }
+            }
+        `,
+        variables: { categoria: categoria, email: email }
+    })})
         .then(response => response.json())
         .then(data => {
             console.log(data);
@@ -55,10 +63,19 @@ function removerInteresse() {
     var categoria = document.getElementById("categoria").value;
     var email = document.getElementById("email").value;
 
-    var url = `http://localhost:8000/interesse/${categoria}/${email}`;
-    var headers = new Headers();
+    var url = `http://localhost:8000/graphql`;
+    var headers = new Headers({'Content-Type': 'application/json'});
 
-    fetch(url, { method: 'DELETE', headers: headers })
+    fetch(url, { method: 'POST', headers: headers, body: JSON.stringify({
+        query: `
+            mutation CancelarInteresse($categoria: String!, $email: String!) {
+                cancelarInteresse(categoria: $categoria, email: $email) {
+                    mensagem
+                }
+            }
+        `,
+        variables: { categoria: categoria, email: email }
+    })})
         .then(response => response.json())
         .then(data => {
             console.log(data);
