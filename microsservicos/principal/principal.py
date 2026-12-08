@@ -6,7 +6,7 @@ import re
 import threading
 import requests
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-from shared import pagamento, pedido, estoque, interesse, receive_event, publish_event, gerar_chaves
+from shared import pagamento, pedido, estoque, interesse, promocao, receive_event, publish_event, gerar_chaves
 from shared_schema import Produto, Categoria
 
 import uvicorn
@@ -272,7 +272,7 @@ def consume():
     queue_name = result.method.queue
 
     # eventos que consome
-    eventos = [pagamento.iniciado, pagamento.aprovado, pagamento.recusado, pedido.enviado, pedido.estoque_ok, estoque.indisponivel]
+    eventos = [pagamento.iniciado, pagamento.aprovado, pagamento.recusado, pedido.enviado, pedido.estoque_ok, estoque.indisponivel, promocao.gerada]
     for evento in eventos:
         # subscribing, novo binding para cada evento de interesse
         channel.queue_bind(exchange='direct_logs', queue=queue_name, routing_key=evento)

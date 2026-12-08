@@ -15,10 +15,22 @@ def get_produtos():
     while True:
         # pegar produtos do e-commerce através do MS Estoque
         try:
-            response = requests.get("http://localhost:8001/produtos", timeout=5)
+            response = requests.post(
+                        "http://localhost:8001/graphql",
+                        json={"query": """
+                            query{
+                                produtos{
+                                    nome
+                                    categoria
+                                }
+                            }
+                        """},
+                        timeout=5
+                    )
+            
             response.raise_for_status()
             dados = response.json()
-            return dados["produtos"]
+            return dados.get("data", {}).get("produtos", [])
 
         except (requests.RequestException, KeyError) as error:
             print(f"Não foi possível obter os produtos: {error}")
