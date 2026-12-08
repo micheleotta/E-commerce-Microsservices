@@ -153,26 +153,6 @@ def criar_pedido(body: dict):
     print(f"\nPedido {pedido_id} criado!")
     return novo_pedido
 
-# registrar interesse, informando o e-mail, em receber notificação sobre promoções de categorias;
-@app.post("/interesse")
-def registrar_interesse(body: dict):
-    """
-    Registra email interessado em categoria
-    """
-
-    categoria = body["categoria"]
-    email = body["email"]
-
-    return gerenciar_interesse(categoria=categoria, email=email, interessado=True)
-
-# cancelar interesse em receber e-mail sobre.
-@app.delete("/interesse/{categoria}/{email}")
-def cancelar_interesse(categoria, email):
-    """
-    Cancelar interesse de email em categoria
-    """
-    return gerenciar_interesse(categoria=categoria, email=email, interessado=False)
-
 async def notificar_cliente(pedido_id, mensagem):
     """
     Enviar atualizações do pedido para o cliente
@@ -340,6 +320,10 @@ class PedidoStatus:
     message: str
     link: str | None
 
+@strawberry.type
+class ResultadoInteresse:
+    mensagem: str
+
 # Mutations para criar pedidos, registrar interesse em promoções por categoria e cancelar interesse em promoções
 @strawberry.type
 class Mutation:
@@ -366,6 +350,20 @@ class Mutation:
             status=novo_pedido["status"],
             message=f"Pedido {novo_pedido['pedido_id']} criado com sucesso!"
         )
+    
+    @strawberry.mutation
+    async def registrar_interesse(self, categoria: str, email: str) -> ResultadoInteresse:
+        """ Mutation para registrar interesse em promoções por categoria """
+        # registrar interesse, informando o e-mail, em receber notificação sobre promoções de categorias
+        resultado = await asyncio.to_thread(gerenciar_interesse, categoria, email, True)
+        return ResultadoInteresse(mensagem=resultado["mensagem"])
+    
+    @strawberry.mutation
+    async def cancelar_interesse(self, categoria: str, email: str) -> ResultadoInteresse:
+        """ Mutation para cancelar interesse em promoções por categoria """
+        # cancelar interesse em receber e-mail sobre.
+        resultado = await asyncio.to_thread(gerenciar_interesse, categoria, email, False)
+        return ResultadoInteresse(mensagem=resultado["mensagem"])
 
 
 @strawberry.type
