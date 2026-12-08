@@ -223,40 +223,44 @@ def callback(ch, method, properties, body):
     
     # processar evento somente se assinatura for válida!
     if valida:
-        with pedidos_lock:
-            # atualizar o status dos respectivos pedidos
-            pedido_id = conteudo['pedido_id']
-            if evento == pagamento.aprovado:
-                status = "pagamento aprovado"
-            elif evento == pagamento.iniciado:
-                status = "pagamento iniciado"
-            elif evento == pedido.enviado:
-                status = "pedido enviado"
-            elif evento == pedido.estoque_ok:
-                status = "estoque confirmado"
-            # produto não disponível em estoque ou pagamento recusado -> pedido.excluido
-            elif evento == estoque.indisponivel or evento == pagamento.recusado:
-                motivos = {
-                    estoque.indisponivel: "estoque indisponível",
-                    pagamento.recusado: "pagamento recusado"
-                }
-                status = f"excluído - {motivos[evento]}"
+        if evento == promocao.gerada:
+            # TODO: implementar subscription de promocoes
+            print("\nPromoção gerada -> nome categoria 67\% desconto")
+        else:
+            with pedidos_lock:
+                # atualizar o status dos respectivos pedidos
+                pedido_id = conteudo['pedido_id']
+                if evento == pagamento.aprovado:
+                    status = "pagamento aprovado"
+                elif evento == pagamento.iniciado:
+                    status = "pagamento iniciado"
+                elif evento == pedido.enviado:
+                    status = "pedido enviado"
+                elif evento == pedido.estoque_ok:
+                    status = "estoque confirmado"
+                # produto não disponível em estoque ou pagamento recusado -> pedido.excluido
+                elif evento == estoque.indisponivel or evento == pagamento.recusado:
+                    motivos = {
+                        estoque.indisponivel: "estoque indisponível",
+                        pagamento.recusado: "pagamento recusado"
+                    }
+                    status = f"excluído - {motivos[evento]}"
+                    pedidos[pedido_id]["status"] = status
+                    publish_event(publisher='principal', channel=ch, event=pedido.excluido, conteudo=pedidos[pedido_id])
+                
                 pedidos[pedido_id]["status"] = status
-                publish_event(publisher='principal', channel=ch, event=pedido.excluido, conteudo=pedidos[pedido_id])
+                
+                # notificar o cliente sobre a atualização do status do pedido via SSE
+                asyncio.run_coroutine_threadsafe(
+                    notificar_cliente(pedido_id, PedidoStatus(
+                        status=status,
+                        message=f"Atualização do pedido {pedido_id}: {status}",
+                        link=conteudo.get("pagamento_url")
+                    )),
+                    loop
+                )
             
-            pedidos[pedido_id]["status"] = status
-            
-            # notificar o cliente sobre a atualização do status do pedido via SSE
-            asyncio.run_coroutine_threadsafe(
-                notificar_cliente(pedido_id, PedidoStatus(
-                    status=status,
-                    message=f"Atualização do pedido {pedido_id}: {status}",
-                    link=conteudo.get("pagamento_url")
-                )),
-                loop
-            )
-        
-        print(f"\nPedido {pedido_id} atualizado -> Status: {status}")
+            print(f"\nPedido {pedido_id} atualizado -> Status: {status}")
     else:
         print(f"\nAssinatura inválida, evento {evento} descartado!")
 
@@ -287,6 +291,7 @@ async def startup():
 
     thread_rabbit = threading.Thread(target=consume, daemon=True)
     thread_rabbit.start()
+
 
 @strawberry.type
 class Query:
@@ -326,7 +331,10 @@ class Subscription:
     @strawberry.subscription
     # manter conexões SSE com o frontend para envio de notificações aos clientes sobre o status do(s) seu(s) pedido(s)
     async def pedido_status(self, pedido_id: int) -> typing.AsyncGenerator[PedidoStatus, None]:
-        """Subscription que mantém a conexão aberta transmitindo eventos do pedido."""
+        """
+        Subscription de Pedidos: notificar o Frontend em tempo real sobre cada mudança
+        de estado do pedido (Estoque Confirmado, Pagamento Aprovado/Recusado, Pedido Enviado).
+        """
         fila_atualizacoes = asyncio.Queue()
         conexoes_sse[str(pedido_id)] = fila_atualizacoes
 
@@ -344,6 +352,14 @@ class Subscription:
         finally:
             print(f"\nSSE finalizado para o pedido {pedido_id}")
             conexoes_sse.pop(str(pedido_id))
+    
+    def promocoes(self):
+        """
+        TODO:
+        Subscription de Promoções: notificar o Frontend em tempo real quando novas promoções
+        forem geradas, filtrando a entrega conforme as categorias de interesse inscritas pelo consumidor.
+        """
+        
 
 # Define o schema GraphQL com base na classe Query
 schema = strawberry.Schema(query=Query, subscription=Subscription)
