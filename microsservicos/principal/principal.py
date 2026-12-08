@@ -33,6 +33,7 @@ app.add_middleware(
 
 conexoes_sse = {}
 loop = None
+conexoes_promocoes = {}
 
 pedidos = {}
 pedidos_lock = threading.Lock()
@@ -82,7 +83,6 @@ def listar_produtos(campos: list[str]) -> typing.List[Produto]:
     Retorna a lista de produtos disponíveis em estoque diretamente do MS Estoque (via GraphQL)
     """
     try:
-        print(campos)
         response = requests.post(
             "http://localhost:8001/graphql",
             json={"query": f"""
@@ -95,7 +95,6 @@ def listar_produtos(campos: list[str]) -> typing.List[Produto]:
             timeout=5
         )
         response.raise_for_status()
-        print(response.json())
         return response.json().get("data", {}).get("produtos", [])
     
     except requests.RequestException:
@@ -118,13 +117,11 @@ def listar_categorias():
             timeout=5
         )
         response.raise_for_status()
-        print(response.json())
         return response.json().get("data", {}).get("categorias", [])
     
     except requests.RequestException:
         raise HTTPException(status_code=503, detail="Serviço de estoque indisponível")
 
-# criar pedido
 def criar_pedido(body: dict):
     global prox_id
     
@@ -161,40 +158,14 @@ async def notificar_cliente(pedido_id, mensagem):
     if pedido_id in conexoes_sse:
         await conexoes_sse[pedido_id].put(mensagem)
 
-# manter conexões SSE com o frontend para envio de notificações aos clientes sobre o status do(s) seu(s) pedido(s)
-@app.get("/sse/pedido/{pedido_id}")
-async def sse_endpoint(pedido_id, request: Request):
-    """Endpoint que mantém a conexão aberta transmitindo eventos."""
-    fila_atualizacoes = asyncio.Queue()
-    conexoes_sse[str(pedido_id)] = fila_atualizacoes
+async def notificar_promocao(email, mensagem):
+    """
+    Enviar promoções a todos interessados
+    """
+    filas = conexoes_promocoes.get(email, set())
+    for fila in filas:
+        await fila.put(mensagem)
 
-    async def evento_gerador():
-        """Gerador assíncrono que envia as atualizações do pedido."""
-        try:
-            yield f"data: {json.dumps({ 'message': '' })}\n\n"
-
-            while True:
-                # Espera por novas atualizações do pedido
-                mensagem = await fila_atualizacoes.get()
-
-                # O formato padrão do SSE exige o prefixo "data: " e terminar com "\n\n"
-                yield f"data: {mensagem}\n\n"
-
-        except asyncio.CancelledError:
-            print(f"\nErro no SSE do pedido {pedido_id}")
-            pass
-        finally:
-            print(f"\nSSE finalizado para o pedido {pedido_id}")
-            conexoes_sse.pop(str(pedido_id))
-
-    return StreamingResponse(
-        evento_gerador(),
-        media_type="text/event-stream",  # Header obrigatório para SSE
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-        },
-    )
 
 def callback(ch, method, properties, body):
     valida, conteudo = receive_event(consumer="principal", properties=properties, conteudo=body)
@@ -203,8 +174,26 @@ def callback(ch, method, properties, body):
     # processar evento somente se assinatura for válida!
     if valida:
         if evento == promocao.gerada:
-            # TODO: implementar subscription de promocoes
-            print("\nPromoção gerada -> nome categoria 67\% desconto")
+            # disparar promoções geradas via GraphQL Subscription
+            nome = conteudo["nome"]
+            categoria = conteudo["categoria"]
+            desconto = conteudo["desconto"]
+            interessados = conteudo.get("interessados", [])
+            
+            nova_promocao = Promocao(
+                nome=nome,
+                categoria=categoria,
+                desconto=desconto
+            )
+            
+            for email in set(interessados):
+                asyncio.run_coroutine_threadsafe(
+                    notificar_promocao(email, nova_promocao),
+                    loop
+                )
+            
+            print(f"\nPromoção gerada -> {nome} ({categoria}) {desconto}%")
+        
         else:
             with pedidos_lock:
                 # atualizar o status dos respectivos pedidos
@@ -277,7 +266,6 @@ async def startup():
 class Query:
     @strawberry.field
     async def produtos(self, info: strawberry.Info) -> typing.List[Produto]:
-        print(info.selected_fields[0].selections)
         # Passa apenas os campos solicitados para otimizar a consulta ao MS Estoque
         produtos = await asyncio.to_thread(listar_produtos, campos=
             [campo.name for campo in info.selected_fields[0].selections]
@@ -299,7 +287,6 @@ class Query:
             Categoria(nome=categoria.get("nome"))
             for categoria in categorias
         ]
-
 
 @strawberry.input
 class PedidoInput:
@@ -365,6 +352,11 @@ class Mutation:
         resultado = await asyncio.to_thread(gerenciar_interesse, categoria, email, False)
         return ResultadoInteresse(mensagem=resultado["mensagem"])
 
+@strawberry.type
+class Promocao:
+    nome: str
+    categoria: str
+    desconto: int
 
 @strawberry.type
 class Subscription:
@@ -393,18 +385,35 @@ class Subscription:
             print(f"\nSSE finalizado para o pedido {pedido_id}")
             conexoes_sse.pop(str(pedido_id))
     
-    def promocoes(self):
+    @strawberry.subscription
+    async def promocoes(self, email: str) -> typing.AsyncGenerator[Promocao, None]:
         """
-        TODO:
         Subscription de Promoções: notificar o Frontend em tempo real quando novas promoções
         forem geradas, filtrando a entrega conforme as categorias de interesse inscritas pelo consumidor.
         """
-        
+        fila_atualizacoes = asyncio.Queue()
+        conexoes_promocoes.setdefault(email, set()).add(fila_atualizacoes)
 
-# Define o schema GraphQL com base na classe Query
+        try:
+            while True:
+                # Espera por uma nova promoção
+                promocao = await fila_atualizacoes.get()
+                
+                # O formato padrão do SSE exige o prefixo "data: " e terminar com "\n\n"
+                # - O GraphQL Subscription já retorna no formato
+                yield promocao
+        except asyncio.CancelledError:
+            print(f"\nErro no SSE da promoção para o email {email}")
+            pass
+        finally:
+            print(f"\nSSE finalizado para o email {email}")
+            conexoes_promocoes[email].remove(fila_atualizacoes)
+
+
+# Define o schema GraphQL
 schema = strawberry.Schema(query=Query, mutation=Mutation, subscription=Subscription)
 
-# Adiciona a rota GraphQL (única) ao FastAPI
+# Adiciona único endpoint GraphQL ao FastAPI
 app.add_route("/graphql", GraphQL(schema, subscription_protocols=[GRAPHQL_SSE_PROTOCOL]))
 
 if __name__ == "__main__":

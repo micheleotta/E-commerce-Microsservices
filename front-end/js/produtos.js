@@ -99,80 +99,174 @@ function addProduto(produtoId) {
     carrinho.addProduto(produtoId);
 }
 
-function setupSSE(pedido_id) {
+function adicionarNotificacao(mensagem, tipo, link = null) {
+    const container = document.getElementById("pedido-container");
     var btn = document.getElementById("pedido-btn");
-    document.getElementById("sem-pedidos").style.display = "none";
+    // document.getElementById("sem-pedidos").style.display = "none";
 
-    var url = `http://localhost:8000/graphql`;
-    var headers = new Headers({
-        'Content-Type': 'application/json',
-        'Accept': 'text/event-stream'
+    const icone = tipo === "promocao"
+        ? "sell"
+        : "notification_important";
+
+    const notificacao = document.createElement("div");
+    notificacao.className = "pedido-content";
+
+    const conteudo = document.createElement("div");
+    conteudo.className = "pedido-content";
+
+    const icon = document.createElement("span");
+    icon.className = "material-symbols-outlined";
+    icon.textContent = icone;
+
+    const texto = document.createElement("p");
+    texto.textContent = mensagem;
+
+    conteudo.appendChild(icon);
+    conteudo.appendChild(texto);
+
+    if (link) {
+        const a = document.createElement("a");
+        a.href = link;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.appendChild(conteudo);
+        notificacao.appendChild(a);
+    } else {
+        notificacao.appendChild(conteudo);
+    }
+
+    container.insertAdjacentElement("afterbegin", notificacao);
+
+    const qtd = parseInt(btn.getAttribute("data-count")) || 0;
+    btn.setAttribute("data-count", qtd + 1);
+
+    // Exibir a área de notificações
+    const semPedidos = document.getElementById("sem-pedidos");
+    if (semPedidos) {
+        semPedidos.style.display = "none";
+    }
+}
+
+async function consumirSubscription(query, variables, callback, signal) {
+    const response = await fetch("http://localhost:8000/graphql", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream"
+        },
+        body: JSON.stringify({
+            query,
+            variables
+        }),
+        signal
     });
 
-    fetch(url, {
-        method: 'POST',
-        headers: headers,
-        body: JSON.stringify({
-            query: `
-                subscription {
-                    pedidoStatus(pedidoId: ${pedido_id}) {
-                        status
-                        message
-                        link
-                    }
+    if (!response.ok) {
+        throw new Error(`Erro na subscription: ${response.status}`);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+
+    let buffer = "";
+
+    while (true) {
+        const { done, value } = await reader.read();
+
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+
+        // Separar eventos completos, preservando fragmentos
+        const eventos = buffer.split(/\r?\n\r?\n/);
+        buffer = eventos.pop();
+
+        for (const evento of eventos) {
+            const tipo = evento.match(/^event:\s*(.+)$/m)?.[1];
+
+            if (tipo === "next") {
+                const linha = evento
+                    .split(/\r?\n/)
+                    .find(linha => linha.startsWith("data:"));
+
+                if (!linha) continue;
+
+                const resultado = JSON.parse(
+                    linha.replace(/^data:\s?/, "")
+                );
+
+                if (resultado.errors) {
+                    console.error("Erro GraphQL:", resultado.errors);
+                    continue;
                 }
-            `
-        })
-    })
-    .then(async response => {
-        if (!response.ok)
-            throw new Error(`Erro na requisição SSE: ${response.statusText}`);
 
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder("utf-8");
-
-        while (true) {
-            await reader.read().then(({ done, value }) => {
-                if (done) {
-                    console.log("Conexão SSE encerrada.");
-                    return;
+                if (resultado.data) {
+                    callback(resultado.data);
                 }
+            }
 
-                const chunk = decoder.decode(value, { stream: true });
-                const linhas = chunk.split("\n\n");
-
-                linhas.filter(ev => ev.startsWith("event: next\r\ndata: ")).forEach(evento => {
-                    const res = JSON.parse(evento.replace(/^event:\s*next\r?\ndata:\s*/, ""));
-                    const data = res?.data?.pedidoStatus;
-                    console.log(data);
-
-                    if (!data.status)
-                        return;
-
-                    var container = document.getElementById("pedido-container");
-
-                    if (data.link)
-                        container.insertAdjacentHTML('afterbegin', `
-                            <a href="${data.link}" target="_blank" class="pedido-content">
-                                <span class="material-symbols-outlined">notification_important</span>
-                                <p>${data.message}</p>
-                            </a>
-                        `);
-                    else
-                        container.insertAdjacentHTML('afterbegin', `
-                            <div class="pedido-content">
-                                <span class="material-symbols-outlined">notification_important</span>
-                                <p>${data.message}</p>
-                            </div>
-                        `);
-
-                    var qtd = parseInt(btn.getAttribute("data-count")) || 0;
-                    btn.setAttribute("data-count", qtd += 1);
-                });
-            });
+            if (tipo === "error") {
+                console.error("Erro na subscription:", evento);
+            }
         }
-    }).catch((err) => {
-        console.error("Erro no SSE:", err);
+    }
+}
+
+function setupSSE(pedido_id) {
+    const semPedidos = document.getElementById("sem-pedidos");
+
+    if (semPedidos) {
+        semPedidos.style.display = "none";
+    }
+
+    const query = `
+        subscription PedidoStatus($pedidoId: Int!) {
+            pedidoStatus(pedidoId: $pedidoId) {
+                status
+                message
+                link
+            }
+        }
+    `;
+
+    consumirSubscription(query, { pedidoId: pedido_id }, (data) => {
+        const statusData = data?.pedidoStatus;
+        if (!statusData) return;
+        adicionarNotificacao(statusData.message, "pedido", statusData.link);
+        }
+    ).catch((error) => {
+        console.error("Erro no SSE:", error);
+    });
+}
+
+let controllerPromocoes = null;
+
+function setupPromocoesSSE(email) {
+    if (controllerPromocoes)
+        return;
+
+    controllerPromocoes = new AbortController();
+    
+    const query = `
+        subscription Promocoes($email: String!) {
+            promocoes(email: $email) {
+                nome
+                categoria
+                desconto
+            }
+        }
+    `;
+
+    consumirSubscription(query, { email: email }, (data) => {
+        const promocaoData = data?.promocoes;
+        if (!promocaoData) return;
+        const mensagem = `Promoção: ${promocaoData.categoria} - ${promocaoData.desconto}% de desconto em ${promocaoData.nome}!`;
+        adicionarNotificacao(mensagem, "promocao");
+    }, controllerPromocoes.signal
+    )
+    .catch((error) => {
+        if (error.name !== "AbortError")
+            console.error("Erro no SSE das promoções:", error);
     });
 }
 
