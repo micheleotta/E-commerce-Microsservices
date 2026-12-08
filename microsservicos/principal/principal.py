@@ -117,7 +117,6 @@ def listar_categorias():
             timeout=5
         )
         response.raise_for_status()
-        print(response.json())
         return response.json().get("data", {}).get("categorias", [])
     
     except requests.RequestException:
@@ -163,7 +162,7 @@ async def notificar_promocao(email, mensagem):
     """
     Enviar promoções a todos interessados
     """
-    filas = conexoes_promocoes.get(email, [])
+    filas = conexoes_promocoes.get(email, set())
     for fila in filas:
         await fila.put(mensagem)
 
@@ -175,7 +174,7 @@ def callback(ch, method, properties, body):
     # processar evento somente se assinatura for válida!
     if valida:
         if evento == promocao.gerada:
-            # TODO: implementar subscription de promocoes
+            # disparar promoções geradas via GraphQL Subscription
             nome = conteudo["nome"]
             categoria = conteudo["categoria"]
             desconto = conteudo["desconto"]
@@ -187,7 +186,7 @@ def callback(ch, method, properties, body):
                 desconto=desconto
             )
             
-            for email in interessados:
+            for email in set(interessados):
                 asyncio.run_coroutine_threadsafe(
                     notificar_promocao(email, nova_promocao),
                     loop
@@ -267,7 +266,6 @@ async def startup():
 class Query:
     @strawberry.field
     async def produtos(self, info: strawberry.Info) -> typing.List[Produto]:
-        print(info.selected_fields[0].selections)
         # Passa apenas os campos solicitados para otimizar a consulta ao MS Estoque
         produtos = await asyncio.to_thread(listar_produtos, campos=
             [campo.name for campo in info.selected_fields[0].selections]

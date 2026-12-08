@@ -147,7 +147,7 @@ function adicionarNotificacao(mensagem, tipo, link = null) {
     }
 }
 
-async function consumirSubscription(query, variables, callback) {
+async function consumirSubscription(query, variables, callback, signal) {
     const response = await fetch("http://localhost:8000/graphql", {
         method: "POST",
         headers: {
@@ -157,7 +157,8 @@ async function consumirSubscription(query, variables, callback) {
         body: JSON.stringify({
             query,
             variables
-        })
+        }),
+        signal
     });
 
     if (!response.ok) {
@@ -238,7 +239,14 @@ function setupSSE(pedido_id) {
     });
 }
 
+let controllerPromocoes = null;
+
 function setupPromocoesSSE(email) {
+    if (controllerPromocoes)
+        return;
+
+    controllerPromocoes = new AbortController();
+    
     const query = `
         subscription Promocoes($email: String!) {
             promocoes(email: $email) {
@@ -254,9 +262,11 @@ function setupPromocoesSSE(email) {
         if (!promocaoData) return;
         const mensagem = `Promoção: ${promocaoData.categoria} - ${promocaoData.desconto}% de desconto em ${promocaoData.nome}!`;
         adicionarNotificacao(mensagem, "promocao");
-    })
+    }, controllerPromocoes.signal
+    )
     .catch((error) => {
-        console.error("Erro no SSE das promoções:", error);
+        if (error.name !== "AbortError")
+            console.error("Erro no SSE das promoções:", error);
     });
 }
 

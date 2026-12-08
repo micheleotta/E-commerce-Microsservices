@@ -1,4 +1,5 @@
 var categorias = [];
+let subscriptionPromocoesAtiva = false;
 
 function setCategorias(categorias) {
     var container = document.getElementById('categoria');
@@ -53,7 +54,10 @@ function informarInteresse() {
         .then(response => response.json())
         .then(data => {
             console.log(data);
-            setupPromocoesSSE(email);
+            if(!subscriptionPromocoesAtiva){
+                setupPromocoesSSE(email);
+                subscriptionPromocoesAtiva = true;
+            }
         })
         .catch(error => {
             console.error('Erro ao informar interesse:', error);
