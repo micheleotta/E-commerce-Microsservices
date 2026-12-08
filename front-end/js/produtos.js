@@ -182,22 +182,38 @@ function fazerPedido() {
         return;
     }
 
-    var url = `http://localhost:8000/pedido`;
-    var headers = new Headers();
-    headers.append('Content-Type', 'application/json');
+    var url = `http://localhost:8000/graphql`;
+    var headers = new Headers({'Content-Type': 'application/json'});
 
     var data = {
         produtos: Object.entries(carrinho.produtoQtd).map(([id, quantidade]) => {
-            return { ...produtos[id], quantidade: quantidade };
+            return {
+                idProduto: produtos[id].idProduto,
+                nome: produtos[id].nome,
+                quantidade: quantidade,
+                preco: produtos[id].preco
+            };
         })
     };
 
-    fetch(url, { method: 'POST', headers: headers, body: JSON.stringify(data) })
+    fetch(url, { method: 'POST', headers: headers, body: JSON.stringify({
+        query: `
+            mutation CriarPedido($produtos: [PedidoInput!]!) {
+                criarPedido(produtos: $produtos) {
+                    pedidoId
+                    status
+                    message
+                }
+            }
+        `,
+        variables: { produtos: data.produtos }
+    })})
         .then(response => response.json())
-        .then(data => {
-            console.log(data);
+        .then(res => {
+            console.log(res);
+            const pedido = res?.data?.criarPedido;
             carrinho.limpar();
-            setupSSE(data.pedido_id);
+            setupSSE(pedido.pedidoId);
         })
         .catch(error => {
             console.error('Erro ao fazer pedido:', error);

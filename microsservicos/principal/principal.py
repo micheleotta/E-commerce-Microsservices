@@ -125,7 +125,6 @@ def listar_categorias():
         raise HTTPException(status_code=503, detail="Serviço de estoque indisponível")
 
 # criar pedido
-@app.post("/pedido")
 def criar_pedido(body: dict):
     global prox_id
     
@@ -293,6 +292,7 @@ async def startup():
     thread_rabbit.start()
 
 
+# Queries para listar os produtos e categorias disponíveis em estoque
 @strawberry.type
 class Query:
     @strawberry.field
@@ -320,11 +320,53 @@ class Query:
             for categoria in categorias
         ]
 
+
+@strawberry.input
+class PedidoInput:
+    id_produto: int
+    nome: str
+    quantidade: int
+    preco: float
+
+@strawberry.type
+class PedidoCriado:
+    pedido_id: int
+    status: str
+    message: str
+
 @strawberry.type
 class PedidoStatus:
     status: str
     message: str
     link: str | None
+
+# Mutations para criar pedidos, registrar interesse em promoções por categoria e cancelar interesse em promoções
+@strawberry.type
+class Mutation:
+    @strawberry.mutation
+    async def criar_pedido(self, produtos: typing.List[PedidoInput]) -> PedidoCriado:
+        """ Mutation para criar um pedido """
+        if not produtos:
+            raise HTTPException(status_code=422, detail="O pedido deve possuir ao menos um produto!")
+        
+        body = {
+            "produtos": [
+                {
+                    "idProduto": produto.id_produto,
+                    "nome": produto.nome,
+                    "quantidade": produto.quantidade,
+                    "preco": produto.preco
+                } for produto in produtos
+            ]
+        }
+        novo_pedido = await asyncio.to_thread(criar_pedido, body)
+        # revisar, não sei se precisa vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+        return PedidoCriado(
+            pedido_id=novo_pedido["pedido_id"],
+            status=novo_pedido["status"],
+            message=f"Pedido {novo_pedido['pedido_id']} criado com sucesso!"
+        )
+
 
 @strawberry.type
 class Subscription:
@@ -362,7 +404,7 @@ class Subscription:
         
 
 # Define o schema GraphQL com base na classe Query
-schema = strawberry.Schema(query=Query, subscription=Subscription)
+schema = strawberry.Schema(query=Query, mutation=Mutation, subscription=Subscription)
 
 # Adiciona a rota GraphQL (única) ao FastAPI
 app.add_route("/graphql", GraphQL(schema, subscription_protocols=[GRAPHQL_SSE_PROTOCOL]))
