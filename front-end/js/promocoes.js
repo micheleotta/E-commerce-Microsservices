@@ -53,6 +53,7 @@ function informarInteresse() {
         .then(response => response.json())
         .then(data => {
             console.log(data);
+            setupPromocoesSSE(email);
         })
         .catch(error => {
             console.error('Erro ao informar interesse:', error);
