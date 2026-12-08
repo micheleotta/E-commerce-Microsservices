@@ -204,7 +204,11 @@ def callback(ch, method, properties, body):
     if valida:
         if evento == promocao.gerada:
             # TODO: implementar subscription de promocoes
-            print("\nPromoção gerada -> nome categoria 67\% desconto")
+            nome = conteudo["nome"]
+            categoria = conteudo["categoria"]
+            desconto = conteudo["desconto"]
+            interessados = conteudo.get("interessados", [])
+            print(f"\nPromoção gerada -> {nome} ({categoria}) {desconto}%")
         else:
             with pedidos_lock:
                 # atualizar o status dos respectivos pedidos

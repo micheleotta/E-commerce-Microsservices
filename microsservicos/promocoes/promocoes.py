@@ -13,10 +13,10 @@ interessados = {}
 
 def get_produtos():
     while True:
-        # pegar produtos do e-commerce através do MS Estoque
+        # pegar produtos do e-commerce através do MS Principal (GraphQL)
         try:
             response = requests.post(
-                        "http://localhost:8001/graphql",
+                        "http://localhost:8000/graphql",
                         json={"query": """
                             query{
                                 produtos{
@@ -57,7 +57,13 @@ def gerar_promocoes():
         desconto = random.randint(5, 50)
 
         # publicar no RabbitMQ os eventos de novas promoções geradas (promocao.gerada)
-        publicar_promocao({"nome": nome, "categoria": categoria, "desconto": desconto})
+        conteudo = {
+            "nome": nome,
+            "categoria": categoria,
+            "desconto": desconto,
+            "interessados": interessados.get(categoria, [])
+        }
+        publicar_promocao(conteudo)
         
         print(f"[{categoria}] Desconto {desconto}% em {nome}")
         time.sleep(30)
@@ -81,7 +87,9 @@ def callback(ch, method, properties, body):
                 interessados[categoria].append(email)
                 print(f"{email} registrado a promoções de {categoria}")
         else:
-            if email in interessados[categoria]:
+            if categoria not in interessados:
+                return
+            elif email in interessados[categoria]:
                 interessados[categoria].remove(email)
                 print(f"{email} removido de promoções de {categoria}")
     else:
