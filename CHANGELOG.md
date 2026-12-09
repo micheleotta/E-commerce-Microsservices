@@ -1,5 +1,12 @@
 # Histórico de Versões
 
+## [v3.0] - 2026-12-09
+### Adicionado
+- Substituição de todos os endpoints REST por um único endpoint GraphQL (/graphql) — exceção: comunicação REST/Webhook com o Mock de Pagamento (mantida).
+- Queries, mutations e subscriptions GraphQL.
+### Alterado
+- Remoção da API externa de E-mail (Resend)
+
 ## [v2.0] - 2026-10-23
 ### Adicionado
 - Frontend web.
