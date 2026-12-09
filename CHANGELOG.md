@@ -7,6 +7,10 @@
 ### Alterado
 - Remoção da API externa de E-mail (Resend)
 
+#### Exemplificação
+<img width="1800" height="1600" alt="736185835-18e12bcb-d23e-4378-aef8-1c34bf12af3c" src="https://github.com/user-attachments/assets/2c5055d0-4d3f-4b76-aace-d74ea4a90795" />
+
+
 ## [v2.0] - 2026-10-23
 ### Adicionado
 - Frontend web.
