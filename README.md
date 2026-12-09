@@ -1,12 +1,20 @@
 # E-commerce Microsservices
 
-Aplicação Web completa de um sistema distribuído de *e-commerce* baseado em microsserviços para gerenciamento de pedidos, estoque de produtos, pagamentos, entregas e notificações. Comunicação REST entre Frontend e API Gateway, notificações em tempo real via SSE, mensageria com RabbitMQ, integrações com APIs Externas (E-mail e Pagamento via Webhook) e uso de criptografia de Chave Assimétrica.
+Aplicação Web completa de um sistema distribuído de *e-commerce* de padaria baseado em microsserviços para gerenciamento de pedidos, estoque de produtos, pagamentos, entregas, promoções e notificações. 
+
+* Comunicação **GraphQL** entre Frontend e API Gateway (queries, mutations e subscriptions)
+* Notificações de pedido e promoções em tempo real (GraphQL subscriptions com SSE)
+* **Arquitetura orientada a eventos** com mensageria **RabbitMQ**
+* Comunicação **REST** pagamento: provedor de pagamento (mock) com retorno por **Webhook**
+* **Criptografia de Chave Assimétrica (RSA)**
+
+## Arquitetura
+<img width="1800" height="1600" alt="ca8fb4d2-36c4-48da-8dd6-83b2977a4de0" src="https://github.com/user-attachments/assets/18e12bcb-d23e-4378-aef8-1c34bf12af3c" />
 
 ## Dependências
 * `pip install -r requirements.txt`
 * Instalar o RabbitMQ
-* Obter `RESEND_API_KEY` e colocá-la em `.env`
-* Gerar o banco de dados em `microsservicos/estoque/estoque.py`
+* Gerar o banco de dados em `microsservicos/estoque/bd/bakery_bd.py`
 
 ## Para rodar:
 **RabbitMQ**
@@ -24,5 +32,5 @@ Aplicação Web completa de um sistema distribuído de *e-commerce* baseado em m
 * `python microsservicos/promocoes/promocoes.py`
 * `python pagamento-mock/pagamento-mock.py`
 
-## Exemplificação
-<img width="726" height="601" alt="image" src="https://github.com/user-attachments/assets/031b0206-9330-4db1-b035-e0138da18efb" />
+## Histórico de versões
+Disponível em [`CHANGELOG.md`](E-commerce-Microsservices/CHANGELOG.md)
