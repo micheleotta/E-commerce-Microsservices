@@ -33,4 +33,4 @@ Aplicação Web completa de um sistema distribuído de *e-commerce* de padaria b
 * `python pagamento-mock/pagamento-mock.py`
 
 ## Histórico de versões
-Disponível em [`CHANGELOG.md`](E-commerce-Microsservices/CHANGELOG.md)
+Disponível em [`CHANGELOG.md`](CHANGELOG.md)
