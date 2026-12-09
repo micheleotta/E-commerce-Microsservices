@@ -470,3 +470,23 @@ section {
 #cart-btn.cart-bounce {
     animation: cart-bounce 0.35s ease;
 }
+
+.pedido-link {
+    display: block;
+    text-decoration: none !important;
+    color: inherit !important;
+}
+
+.pedido-link:link,
+.pedido-link:visited,
+.pedido-link:hover,
+.pedido-link:active {
+    text-decoration: none !important;
+    color: inherit !important;
+}
+
+.pedido-link .pedido-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}

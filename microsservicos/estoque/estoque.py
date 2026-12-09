@@ -117,6 +117,7 @@ def consultar_categorias() -> typing.List[Categoria]:
         for categoria in categorias
     ]
 
+""" Queries para consulta de produtos e categorias disponíveis (acessadas pelo MS Principal) """
 @strawberry.type
 class Query:
     produtos: typing.List[Produto] = strawberry.field(resolver=consultar_produtos)
@@ -124,6 +125,7 @@ class Query:
 
 schema = strawberry.Schema(query=Query)
 
+# Consulta por GraphQL
 app.add_route("/graphql", GraphQL(schema))
 
 if __name__ == "__main__":

@@ -11,10 +11,8 @@ from shared_schema import Produto, Categoria
 
 import uvicorn
 import asyncio
-import json
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
 
 import typing
 import strawberry
@@ -261,7 +259,7 @@ async def startup():
     thread_rabbit.start()
 
 
-# Queries para listar os produtos e categorias disponíveis em estoque
+""" Queries para listar os produtos e categorias disponíveis em estoque """
 @strawberry.type
 class Query:
     @strawberry.field
@@ -308,7 +306,7 @@ class PedidoStatus:
     link: str | None
 
 
-# Mutations para criar pedidos, registrar interesse em promoções por categoria e cancelar interesse em promoções
+""" Mutations para criar pedidos, registrar interesse em promoções por categoria e cancelar interesse em promoções """
 @strawberry.type
 class Mutation:
     @strawberry.mutation
@@ -355,6 +353,7 @@ class Promocao:
     categoria: str
     desconto: int
 
+""" GraphQL Subscriptions para notificações de pedidos e promoções em tempo real (GRAPHQL_SSE_PROTOCOL) """
 @strawberry.type
 class Subscription:
     @strawberry.subscription
@@ -362,7 +361,7 @@ class Subscription:
     async def pedido_status(self, pedido_id: int) -> typing.AsyncGenerator[PedidoStatus, None]:
         """
         Subscription de Pedidos: notificar o Frontend em tempo real sobre cada mudança
-        de estado do pedido (Estoque Confirmado, Pagamento Aprovado/Recusado, Pedido Enviado).
+        de estado do pedido (Estoque Confirmado, Pagamento Aprovado/Recusado, Pedido Enviado)
         """
         fila_atualizacoes = asyncio.Queue()
         conexoes_sse[str(pedido_id)] = fila_atualizacoes
@@ -386,7 +385,7 @@ class Subscription:
     async def promocoes(self, email: str) -> typing.AsyncGenerator[Promocao, None]:
         """
         Subscription de Promoções: notificar o Frontend em tempo real quando novas promoções
-        forem geradas, filtrando a entrega conforme as categorias de interesse inscritas pelo consumidor.
+        forem geradas, filtrando a entrega conforme as categorias de interesse inscritas pelo consumidor
         """
         fila_atualizacoes = asyncio.Queue()
         conexoes_promocoes.setdefault(email, set()).add(fila_atualizacoes)

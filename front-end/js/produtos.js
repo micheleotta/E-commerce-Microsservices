@@ -129,6 +129,7 @@ function adicionarNotificacao(mensagem, tipo, link = null) {
         a.href = link;
         a.target = "_blank";
         a.rel = "noopener noreferrer";
+        a.className = "pedido-link";
         a.appendChild(conteudo);
         notificacao.appendChild(a);
     } else {
